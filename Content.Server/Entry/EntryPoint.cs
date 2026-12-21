@@ -1,3 +1,4 @@
+using System.IO; //SS220-wiki-prototype-export
 using System.Threading.Tasks;
 using Content.Server.Acz;
 using Content.Server.Administration;
@@ -44,6 +45,7 @@ using Content.Server.SS220.BackEndApi;
 using Content.Server.SS220.TTS;
 using Content.Shared.SS220.CCVars;
 using Content.Server.SS220.Wiki.Generators;
+using Content.Server.SS220.Wiki.Generators.PrototypeExport; //SS220-wiki-prototype-export
 
 namespace Content.Server.Entry
 {
@@ -197,6 +199,31 @@ namespace Content.Server.Entry
                 resPath = new ResPath(_cfg.GetCVar(CCVars220.ReactionsJsonSavePath) + ".json").ToRootedPath();
                 file = _res.UserData.OpenWriteText(resPath);
                 SS220WikiReactionsJsonGenerator.PublishJson(file);
+
+                //SS220-wiki-prototype-export begin
+                var wikiOutputDir = _cfg.GetCVar(CCVars220.WikiOutputDir);
+                if (string.IsNullOrWhiteSpace(wikiOutputDir))
+                    wikiOutputDir = "wiki";
+
+                string resolvedWikiOutputDir;
+                if (Path.IsPathRooted(wikiOutputDir))
+                {
+                    resolvedWikiOutputDir = wikiOutputDir;
+                }
+                else if (!string.IsNullOrEmpty(_res.UserData.RootDir))
+                {
+                    resolvedWikiOutputDir = Path.Combine(_res.UserData.RootDir, wikiOutputDir);
+                }
+                else
+                {
+                    resolvedWikiOutputDir = Path.GetFullPath(wikiOutputDir);
+                }
+
+                PrototypeJsonExporter.ExportAll(
+                    Dependencies.Resolve<IPrototypeManager>(),
+                    resolvedWikiOutputDir,
+                    _log.GetSawmill("wiki-prototype-export"));
+                //SS220-wiki-prototype-export end
 
                 Dependencies.Resolve<IBaseServer>().Shutdown("Wiki data generation done");
                 return;

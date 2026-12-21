@@ -11,6 +11,13 @@ public sealed partial class CCVars220
     public static readonly CVarDef<bool> GenerateWikiDataRun =
         CVarDef.Create("autogen.generate_wiki_data_run", false, CVar.SERVER | CVar.SERVERONLY);
 
+    /// <summary>
+    /// Directory for generated wiki prototype JSON files.
+    /// Relative paths are resolved against user data.
+    /// </summary>
+    public static readonly CVarDef<string> WikiOutputDir =
+        CVarDef.Create("autogen.wiki_output_dir", "wiki", CVar.SERVER | CVar.SERVERONLY);
+
     public static readonly CVarDef<string> ChemicalsJsonSavePath =
         CVarDef.Create("autogen.chemicals_json_save_path", "chemicals_prototypes", CVar.SERVER | CVar.SERVERONLY);
 
