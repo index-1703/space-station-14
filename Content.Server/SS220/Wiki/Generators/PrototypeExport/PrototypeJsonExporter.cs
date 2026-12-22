@@ -1,18 +1,17 @@
 // © SS220, An EULA/CLA with a hosting restriction, full text: https://raw.githubusercontent.com/SerbiaStrong-220/space-station-14/master/CLA.txt
+
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Text.Encodings.Web;
 using System.Text.Json;
-using Content.Server.SS220.Wiki.Generators.PrototypeExport.Serialization;
 using Robust.Shared.Log;
 using Robust.Shared.Prototypes;
+using Robust.Shared.Serialization.Manager;
 
 namespace Content.Server.SS220.Wiki.Generators.PrototypeExport;
 
-/// <summary>
-/// Exports every registered prototype kind as a JSON object file keyed by prototype ID.
-/// One file contains all non-abstract prototypes of one kind.
-/// </summary>
+/// <summary>Writes one ID-indexed JSON file per server prototype kind.</summary>
 public static class PrototypeJsonExporter
 {
     private static readonly JsonWriterOptions WriterOptions = new()
@@ -21,47 +20,89 @@ public static class PrototypeJsonExporter
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping,
     };
 
-    public static void ExportAll(IPrototypeManager prototypeManager, string outputDirectory, ISawmill sawmill)
+    /// <summary>Overwrites files directly and returns false if any kind could not be exported in full.</summary>
+    public static bool ExportAll(IPrototypeManager prototypes, ISerializationManager serialization, string outputDirectory, ISawmill log)
     {
-        Directory.CreateDirectory(outputDirectory);
+        var timer = Stopwatch.StartNew();
+        var context = new ExportContext(log);
+        var builder = new PrototypeJsonBuilder(prototypes, serialization, context);
+        var files = 0;
+        var total = 0;
+        Type[] types;
 
-        var serializer = new PrototypeJsonSerializer(sawmill);
-        var kinds = prototypeManager
-            .EnumeratePrototypeKinds()
-            .OrderBy(type => type.Name, StringComparer.Ordinal)
-            .ToList();
-
-        var totalPrototypes = 0;
-
-        foreach (var kind in kinds)
+        try
         {
-            var filePath = Path.Combine(outputDirectory, kind.Name + ".json");
-            var count = 0;
+            Directory.CreateDirectory(outputDirectory);
+            types = prototypes.EnumeratePrototypeKinds().OrderBy(t => t.Name, StringComparer.Ordinal).ToArray();
+            log.Info($"Exporting wiki prototypes to {outputDirectory}");
 
-            using var stream = new FileStream(filePath, FileMode.Create, FileAccess.Write, FileShare.None);
-            using var writer = new Utf8JsonWriter(stream, WriterOptions);
-
-            writer.WriteStartObject();
-
-            var prototypes = prototypeManager
-                .EnumeratePrototypes(kind)
-                .Where(prototype => prototype is not IInheritingPrototype { Abstract: true })
-                .OrderBy(prototype => prototype.ID, StringComparer.Ordinal);
-
-            foreach (var prototype in prototypes)
+            foreach (var group in types.GroupBy(t => t.Name, StringComparer.OrdinalIgnoreCase))
             {
-                writer.WritePropertyName(prototype.ID);
-                serializer.SerializePrototype(prototype).WriteTo(writer);
-                count++;
+                if (group.Count() > 1)
+                {
+                    log.Error($"Conflicting prototype file names: {string.Join(", ", group.Select(t => t.FullName))}");
+                    continue;
+                }
+
+                var kind = group.First();
+                var path = Path.Combine(outputDirectory, kind.Name + ".json");
+                try
+                {
+                    var instances = prototypes.EnumeratePrototypes(kind)
+                        .Where(p => p is not IInheritingPrototype { Abstract: true })
+                        .OrderBy(p => p.ID, StringComparer.Ordinal).ToArray();
+                    if (!WritePrototypeKindFile(path, instances, builder, context))
+                    {
+                        log.Error($"{kind.Name}.json is incomplete due to serialization errors");
+                        continue;
+                    }
+
+                    files++;
+                    total += instances.Length;
+                }
+                catch (Exception e)
+                {
+                    log.Error($"Could not export {path}: {e.GetBaseException().Message}");
+                }
             }
-
-            writer.WriteEndObject();
-            writer.Flush();
-
-            totalPrototypes += count;
-            sawmill.Info($"Written {filePath} ({count} prototypes)");
+        }
+        catch (Exception e)
+        {
+            log.Error($"Wiki export incomplete ({outputDirectory}): {e.GetBaseException().Message}");
+            return false;
         }
 
-        sawmill.Info($"Wiki prototype export finished: {kinds.Count} files, {totalPrototypes} prototypes, directory={outputDirectory}");
+        var complete = files == types.Length;
+        var summary = $"Wiki export {(complete ? "finished" : "INCOMPLETE")}: {total} prototypes, " +
+                      $"{files}/{types.Length} files in {timer.Elapsed.TotalSeconds:F2}s";
+        if (complete)
+            log.Info(summary);
+        else
+            log.Error(summary);
+
+        return complete;
+    }
+
+    private static bool WritePrototypeKindFile(string path, IPrototype[] instances, PrototypeJsonBuilder builder,
+        ExportContext context)
+    {
+        context.BeginKind();
+        using var stream = File.Create(path);
+        using var writer = new Utf8JsonWriter(stream, WriterOptions);
+
+        writer.WriteStartObject();
+        foreach (var prototype in instances)
+        {
+            var result = builder.BuildPrototype(prototype);
+            if (result == null)
+                continue;
+
+            writer.WritePropertyName(prototype.ID);
+            result.WriteTo(writer);
+            writer.Flush();
+        }
+
+        writer.WriteEndObject();
+        return !context.KindFailed;
     }
 }

@@ -39,6 +39,7 @@ using Robust.Shared.Configuration;
 using Robust.Shared.ContentPack;
 using Robust.Shared.Prototypes;
 using Robust.Shared.Serialization;
+using Robust.Shared.Serialization.Manager;
 using Robust.Shared.Timing;
 using Robust.Shared.Utility;
 using Content.Server.SS220.BackEndApi;
@@ -193,14 +194,18 @@ namespace Content.Server.Entry
             if (_cfg.GetCVar(CCVars220.GenerateWikiDataRun))
             {
                 var resPath = new ResPath(_cfg.GetCVar(CCVars220.ChemicalsJsonSavePath) + ".json").ToRootedPath();
-                var file = _res.UserData.OpenWriteText(resPath);
-                SS220WikiChemicalsJsonGenerator.PublishJson(file);
+                //SS220-wiki-prototype-export begin
+                using (var file = _res.UserData.OpenWriteText(resPath))
+                {
+                    SS220WikiChemicalsJsonGenerator.PublishJson(file);
+                }
 
                 resPath = new ResPath(_cfg.GetCVar(CCVars220.ReactionsJsonSavePath) + ".json").ToRootedPath();
-                file = _res.UserData.OpenWriteText(resPath);
-                SS220WikiReactionsJsonGenerator.PublishJson(file);
+                using (var file = _res.UserData.OpenWriteText(resPath))
+                {
+                    SS220WikiReactionsJsonGenerator.PublishJson(file);
+                }
 
-                //SS220-wiki-prototype-export begin
                 var wikiOutputDir = _cfg.GetCVar(CCVars220.WikiOutputDir);
                 if (string.IsNullOrWhiteSpace(wikiOutputDir))
                     wikiOutputDir = "wiki";
@@ -219,13 +224,16 @@ namespace Content.Server.Entry
                     resolvedWikiOutputDir = Path.GetFullPath(wikiOutputDir);
                 }
 
-                PrototypeJsonExporter.ExportAll(
-                    Dependencies.Resolve<IPrototypeManager>(),
+                var complete = PrototypeJsonExporter.ExportAll(
+                    _proto,
+                    Dependencies.Resolve<ISerializationManager>(),
                     resolvedWikiOutputDir,
                     _log.GetSawmill("wiki-prototype-export"));
-                //SS220-wiki-prototype-export end
+                if (!complete)
+                    Environment.ExitCode = 1;
 
-                Dependencies.Resolve<IBaseServer>().Shutdown("Wiki data generation done");
+                Dependencies.Resolve<IBaseServer>().Shutdown(complete ? "Wiki data generation done" : "Wiki data generation incomplete");
+                //SS220-wiki-prototype-export end
                 return;
             }
             // SS220 wiki end
