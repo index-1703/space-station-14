@@ -44,6 +44,7 @@ using Content.Server.SS220.BackEndApi;
 using Content.Server.SS220.TTS;
 using Content.Shared.SS220.CCVars;
 using Content.Server.SS220.Wiki.Generators;
+using Content.Server.SS220.Wiki.PrototypeExport;
 
 namespace Content.Server.Entry
 {
@@ -197,6 +198,11 @@ namespace Content.Server.Entry
                 resPath = new ResPath(_cfg.GetCVar(CCVars220.ReactionsJsonSavePath) + ".json").ToRootedPath();
                 file = _res.UserData.OpenWriteText(resPath);
                 SS220WikiReactionsJsonGenerator.PublishJson(file);
+
+                //SS220-prototype-export begin
+                var outputRoot = _cfg.GetCVar(CCVars220.GenerateWikiDataOutputPath);
+                new PrototypeExporter(Dependencies).Export(outputRoot);
+                //SS220-prototype-export end
 
                 Dependencies.Resolve<IBaseServer>().Shutdown("Wiki data generation done");
                 return;
